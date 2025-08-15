@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payment and Address Management</title>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f9f9f9;
+        }
+        .container {
+            max-width: 600px;
+            margin: 20px auto;
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+        h2 {
+            text-align: center;
+            color: #333;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 5px;
+            color: #333;
+        }
+        input[type="text"], input[type="phone"] {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            box-sizing: border-box;
+        }
+        input[type="text"]:focus, input[type="phone"]:focus {
+            border-color: #3a964b;
+            outline: none;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background-color: #3a964b;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #2a9d8f;
+        }
+        .loading {
+            text-align: center;
+            padding: 10px;
+            background-color: #f0f0f0;
+            border-radius: 5px;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>Choose Address and Pay</h2>
+        <form id="new-address-form">
+            <h3>Enter Address Details</h3>
+            <div class="form-group">
+                <label for="name">Name:</label>
+                <input type="text" id="name" name="name" required>
+            </div>
+            <div class="form-group">
+                <label for="phone">Phone:</label>
+                <input type="phone" id="phone" name="phone" required>
+            </div>
+            <div class="form-group">
+                <label for="address">Address:</label>
+                <input type="text" id="address" name="address" required>
+            </div>
+            <div class="form-group">
+                <label for="city">City:</label>
+                <input type="text" id="city" name="city" required>
+            </div>
+            <div class="form-group">
+                <label for="state">State:</label>
+                <input type="text" id="state" name="state" required>
+            </div>
+            <div class="form-group">
+                <label for="zip">Pin code:</label>
+                <input type="text" id="zip" name="zip" required>
+            </div>
+            <button type="submit" id="save-address-btn">Save Address</button>
+        </form>
+        <div class="loading" id="loading-message" style="display: none;">Loading address...</div>
+        <button id="rzp-button1">Proceed to Payment</button>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-app.js";
+        import { getFirestore, doc, getDoc, updateDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore.js";
+        import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-auth.js";
+
+        // Firebase Configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyBLCWmhmY1qc_szY7PkLHHooPPZSbTeXj4",
+            authDomain: "agridrop-5ffa8.firebaseapp.com",
+            databaseURL: "https://agridrop-5ffa8-default-rtdb.firebaseio.com",
+            projectId: "agridrop-5ffa8",
+            storageBucket: "agridrop-5ffa8.appspot.com",
+            messagingSenderId: "447104623367",
+            appId: "1:447104623367:web:4938333541fee115559ba2",
+            measurementId: "G-Z66S9DVKZX",
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth();
+
+        let totalAmount = localStorage.getItem("totalAmount") * 100; // Convert to paise
+
+        // Display total amount on the payment button
+        const rzpButton = document.getElementById("rzp-button1");
+        rzpButton.innerText = `Proceed to Payment - ₹${(totalAmount / 100).toFixed(2)}`;
+
+        // Handle Firebase Authentication
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                const userRef = doc(db, "users", user.uid);
+
+                // Save new address
+                document.getElementById("new-address-form").onsubmit = async (e) => {
+                    e.preventDefault();
+
+                    const name = document.getElementById("name").value.trim();
+                    const phone = document.getElementById("phone").value.trim();
+                    const address = document.getElementById("address").value.trim();
+                    const city = document.getElementById("city").value.trim();
+                    const state = document.getElementById("state").value.trim();
+                    const zip = document.getElementById("zip").value.trim();
+
+                    if (!name || !phone || !address || !city || !state || !zip) {
+                        alert("Please fill out all fields.");
+                        return;
+                    }
+
+                    const newAddress = { name, phone, address, city, state, zip };
+
+                    try {
+                        await updateDoc(userRef, {
+                            addresses: arrayUnion(newAddress),
+                        });
+                        alert("Address saved successfully!");
+                    } catch (error) {
+                        console.error("Error saving address:", error);
+                        alert("Failed to save address. Please try again.");
+                    }
+                };
+
+                // Handle payment
+                document.getElementById("rzp-button1").onclick = async () => {
+                    const userDoc = await getDoc(userRef);
+                    const cartItems = userDoc.exists() ? userDoc.data().cartItems || [] : [];
+
+                    if (cartItems.length === 0) {
+                        alert("No items in the cart.");
+                        return;
+                    }
+
+                    const options = {
+                        key: "rzp_test_xeNax3TIPVfHw8",
+                        amount: totalAmount,
+                        currency: "INR",
+                        name: "Agridrop",
+                        description: "Order Payment",
+                        handler: async function (response) {
+                            try {
+                                // Add cart items to ordered array and clear cart
+                                const orderedItems = cartItems.map(item => ({
+                                    ...item,
+                                    timestamp: new Date().toISOString(),
+                                }));
+
+                                await updateDoc(userRef, {
+                                    ordered: arrayUnion(...orderedItems),
+                                    cartItems: [], // Clear cart
+                                });
+
+                                alert("Payment Successful! Order confirmed.");
+                                alert(`Payment ID: ${response.razorpay_payment_id}`);
+                                window.location.href = "order.html";
+                            } catch (error) {
+                                console.error("Error processing order:", error);
+                                alert("An error occurred while processing your order.");
+                            }
+                        },
+                        prefill: {
+                            name: user.displayName || "Customer",
+                            contact: user.phoneNumber || "",
+                        },
+                        theme: {
+                            color: "#3a964b",
+                        },
+                    };
+
+                    const rzp = new Razorpay(options);
+                    rzp.open();
+                };
+            } else {
+                alert("Please log in to continue.");
+            }
+        });
+    </script>
+</body>
+</html>
